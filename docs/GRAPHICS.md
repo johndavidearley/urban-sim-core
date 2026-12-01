@@ -38,8 +38,11 @@ python3 scripts/check_graphics_capture.py ./graphics-captures
 
 The bounded smoke mode uses seeded terrain, fixed animation time, representative
 buildings, every overlay, both projections, the HUD, and explicit alpha/order
-probes. It changes window sizes, captures 16 PPM frames, and checks stable buffer
-capacity after warm-up. It prints vertex count, buffer capacity, and total time;
+probes. It changes window sizes, captures 40 PPM frames, and checks stable buffer
+capacity after warm-up. Each capture records the logical window size in a PPM
+comment. The checker uses it with the framebuffer dimensions in the PPM header
+to locate probes when the compositor resizes or scales the window.
+It prints vertex count, buffer capacity, and total time;
 total time includes vsync and capture I/O and is not a renderer benchmark.
 For a bounded 240-frame isometric measurement without captures, use
 `--graphics-benchmark` in a Release build. It reports median frame and CPU

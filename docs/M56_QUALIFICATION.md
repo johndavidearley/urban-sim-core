@@ -1,5 +1,120 @@
 # M56 — Local candidate qualification
 
+## December 1 Omarchy Linux native Wayland baseline
+
+On Omarchy 4.5 with Hyprland, the strict Release build from `a1321ec` plus the
+capture metadata fix passes 784 C++ tests and 13 Python unit tests. The CLI
+replays 100 steps deterministically and saves an identical snapshot after
+reload. The native smoke checker passes all 40 captures using the logical
+dimensions and framebuffer extent recorded in each PPM.
+
+A separate build enables the renderer's Khronos and synchronization validation
+on the same optimized simulation. With Vulkan Validation Layers 1.4.363, the
+40-scene smoke and three targeted gameplay checks pass with no validation
+messages. The gameplay checks cover camera and picking, pipe placement and
+save continuation, and clinic and hospital save/load. Vulkan selected the
+Intel HD Graphics 530 using Mesa 26.2.5-arch1.1.
+
+The native mixed-road calibration earned a 96×96 benchmark city with 10,013
+residents at tick 4,255, $382,306 in reserve and no debt. The city added
+$133,565 over the next 100 ticks with all 51 facilities fully funded. The
+following 100-tick native save/reload and CLI continuations matched exactly.
+Hyprland reported the playtest window as unresponsive at the first 10,000
+checkpoint. The runner sent 100 paused single-step events in one request,
+keeping the main thread busy without polling the window. With the runner
+limited to ten steps per request, the longest request during the two
+100-tick continuation replays took 0.97 seconds. Native reload and CLI
+continuation still matched exactly.
+
+The 120-second Release probe ran at native 1X on the Intel HD Graphics 530 and
+Core i7-6700HQ with a 1280×720 logical window and 2560×1440 framebuffer. The
+25-second warm-up let Hyprland settle the window before sampling. No bridge
+polling or other test runs overlapped the timed interval.
+
+| Metric | Result |
+| --- | ---: |
+| Frames sampled | 6,640 |
+| Mean throughput | 55.47 FPS |
+| p95 / p99 frame | 17.49 / 109.87 ms |
+| Mean / p95 simulation tick | 93.59 / 97.14 ms |
+| Completed / expected ticks | 172 / 171.57 |
+
+The initial run resized after sampling started and is excluded. To reproduce,
+run `playtest/examples/m56_performance.py` with the earned checkpoint,
+`--resolution 1280x720 --warmup 25`, and optionally
+`--accept-compositor-size` if the compositor overrides the requested size.
+The probe records both sizes and rejects size changes during sampling. This is
+a single local Linux baseline. The Windows release qualification remains open.
+
+In the retained baseline, all 171 measured frames over 33.3 ms included a
+simulation tick. The worst frame took 115.17 ms, including 98.14 ms in the tick.
+This ties the long-frame tail in this run to main-thread simulation work.
+
+The regular visualizer also passed a short player walkthrough on native
+Wayland with a copy of the same city and an isolated player save directory.
+Native keyboard and pointer input exercised play at 1X, pan and zoom, Budget,
+the water and sewer overlay, quicksave, and Save and Quit. A new process
+reloaded the managed save at tick 4,282 and advanced the city again. Both
+processes exited normally and answered all 21 logged Wayland pings. The F5
+quicksave produced a 460.57 ms frame with zero simulation tick time. The
+walkthrough held a 941×1030 logical window throughout.
+Evidence is in `/tmp/urban-omarchy-check/player-walkthrough-20261201-112510/`.
+
+A follow-up removes redundant snapshot decoding and reuses the validated
+primary manifest when rotating backups. Full validation, file and directory
+synchronization, and publication order remain in the save path. In sequential
+native Wayland runs with the same paused 10,013-resident city, the first F5
+request reached manifest publication in 516 ms before the change and 363 ms
+after it. Across three saves with all backup slots populated, median time fell
+from 1,580 ms to 765 ms. The longest frame in the seven-save sequence fell
+from 1,554 ms to 735 ms. These were single before/after runs using isolated
+temporary save directories. That build still blocked rendering while saving.
+All 784 C++ tests passed, including backup rotation and corrupt-save handling.
+The native Save and Quit walkthrough, backup and autosave recovery, restart,
+and invalid-load preservation checks also passed. The recovery runner submitted
+the same 200 paused steps in batches of ten for Wayland.
+
+The next visualizer build moves the write to a worker, presents a saving
+indicator on the last city frame, and services native window events until
+the write completes. Gameplay input and ticks resume after the write. In
+seven matched native F5 saves on the same paused city, the longest frame
+across the save windows fell from 728.44 ms to 29.11 ms. Median manifest
+publication with all three backup slots populated rose from 772 ms to 917 ms
+while rendering continued. The build passed all 784 C++ tests and the regular
+native Save and Quit, relaunch, and resume walkthrough. The runs are under
+`/tmp/urban-omarchy-check/player-walkthrough-20261201-120107/`,
+`player-walkthrough-20261201-120119/`, and `player-walkthrough-20261201-120132/`.
+
+An instrumented 100-tick headless replay measured seven utility-network
+evaluations per tick, accounting for about 79 of 95 ms of average tick time
+in that run. The follow-up reuses pressure-search storage within each
+evaluation and skips pipe routing when the power plan only needs the
+waste-to-energy generation estimate. The same replay now performs five
+utility evaluations per tick. The full city snapshot is byte-identical,
+and the session matches apart from its output snapshot path.
+
+Matched 60-second native Wayland runs on the same city use a 25-second
+warm-up and a stable 1280×720 logical window with a 2560×1440 framebuffer.
+Both runs advance tick 4,290 to 4,376 and finish at 11,395 residents.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Mean simulation tick | 93.74 ms | 67.83 ms |
+| p95 simulation tick | 98.41 ms | 70.14 ms |
+| p95 frame | 17.20 ms | 17.59 ms |
+| p99 frame | 109.81 ms | 84.53 ms |
+| Maximum frame | 132.71 ms | 91.06 ms |
+| Mean throughput | 55.66 FPS | 57.20 FPS |
+
+The strict Release build, all 784 C++ tests, and three native pipe, sewer lift,
+and water booster checks pass. Evidence is under
+`/tmp/urban-omarchy-check/tick-native-before/` and `tick-native-after/`.
+
+Local run artifacts are under `/tmp/urban-omarchy-check/`, with validation in
+`validation/`, the earned save in
+`linux-journey/20261201-095724-34488e57/`, and the performance result and
+frame trace in `linux-performance/` under the `20261201-100357` timestamp.
+
 ## November 18 macOS moving-activity diagnostic
 
 The user-requested visual activity pass adds bounded cars, freight trucks and

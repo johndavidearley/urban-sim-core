@@ -8,13 +8,23 @@ def read_ppm(path):
     with path.open('rb') as stream:
         if stream.readline().strip() != b'P6':
             raise ValueError(f'{path}: expected binary PPM')
-        width, height = map(int, stream.readline().split())
+        logical_size = None
+        dimensions = stream.readline().strip()
+        while dimensions.startswith(b'#'):
+            fields = dimensions[1:].split()
+            if fields[:1] == [b'logical-size']:
+                logical_width, logical_height = map(int, fields[1:])
+                if min(logical_width, logical_height) <= 0:
+                    raise ValueError(f'{path}: invalid logical size')
+                logical_size = logical_width, logical_height
+            dimensions = stream.readline().strip()
+        width, height = map(int, dimensions.split())
         if stream.readline().strip() != b'255':
             raise ValueError(f'{path}: expected 8-bit color')
         pixels = stream.read()
     if len(pixels) != width * height * 3:
         raise ValueError(f'{path}: incomplete image')
-    return width, height, pixels
+    return width, height, pixels, logical_size
 
 
 def main():
@@ -26,10 +36,13 @@ def main():
     args = parser.parse_args()
     for scene in range(40):
         path = args.captures / f'scene-{scene}.ppm'
-        width, height, pixels = read_ppm(path)
-        logical_width, logical_height = (1100, 720) if 8 <= scene < 16 else (1280, 800)
-        # Window managers may reserve titlebar space from requested dimensions.
-        logical_height = height / (width / logical_width)
+        width, height, pixels, logical_size = read_ppm(path)
+        if logical_size is None:
+            # Older captures omit the logical size and assume uniform scaling.
+            logical_width = 1100 if 8 <= scene < 16 else 1280
+            logical_height = height / (width / logical_width)
+        else:
+            logical_width, logical_height = logical_size
         def sample(x, y):
             sx, sy = int(x * width / logical_width), int(y * height / logical_height)
             offset = (sy * width + sx) * 3
@@ -45,7 +58,7 @@ def main():
                 if any(abs(a - b) > args.tolerance for a, b in zip(actual, expected)):
                     raise AssertionError(f'{path}: depth/UI probe: {actual}, expected {expected}')
         if args.reference and (scene < 16 or (args.reference / path.name).exists()):
-            rw, rh, reference = read_ppm(args.reference / path.name)
+            rw, rh, reference, _ = read_ppm(args.reference / path.name)
             if (rw, rh) != (width, height):
                 raise AssertionError(f'{path}: reference dimensions differ')
             if pixels == reference:

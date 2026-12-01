@@ -625,7 +625,7 @@ void updateUtilityConnectivity(
   float generation = cache.powerGenerationCapacityMW;
   if (std::any_of(cache.wasteFacilities.begin(), cache.wasteFacilities.end(),
       [](const ServiceFacility& f) { return f.type == ServiceType::Incinerator; })) {
-    generation = ServiceSystem::evaluateFromCache(store, roads, cache).powerGenerationMW;
+    generation = ServiceSystem::powerGenerationFromCache(store, roads, cache);
   }
   const UtilityPlan powerPlan = planUtilityService(
     store, roads, cache.nearestPowerDistance, generation);

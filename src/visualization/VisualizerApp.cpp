@@ -28,8 +28,10 @@
 #include "src/systems/RegionalLogistics.hpp"
 #include "src/persistence/CityAlertsJson.hpp"
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <queue>
@@ -631,9 +633,45 @@ int runVisualizer(int argc, char *argv[], visualizer::PlaytestBridge *bridge) {
     session.transitRoutes = liveState.transitRoutes;
     captureSessionDistricts(districts, session);
     std::string error;
-    const bool saved=!protectedSaves && namedSlot.empty()
-      ? GameplaySessionSystem::save(kSessionPath,map,roads,store,population,session,&error)
-      : playerSaves.save(automatic?"Autosave":namedSlot.empty()?activeSaveName:namedSlot,map,roads,store,population,session,&error);
+    const auto writeSave = [&] {
+      if (!protectedSaves && namedSlot.empty()) {
+        return GameplaySessionSystem::save(kSessionPath, map, roads, store,
+                                           population, session, &error);
+      }
+      const auto& slot = namedSlot.empty() ? activeSaveName : namedSlot;
+      return playerSaves.save(automatic ? "Autosave" : slot, map, roads, store,
+                              population, session, &error);
+    };
+    bool saved;
+    if (bridge) {
+      saved = writeSave();
+    } else {
+      // Keep the last city frame visible while the writer reads the city.
+      // Poll native events without dispatching gameplay until the write ends.
+      const auto residents = population.getTotalPopulation();
+      auto pending = std::async(std::launch::async, writeSave);
+      DrawList savingFrame = *renderer;
+      const auto cityVertices = savingFrame.vertices.size();
+      const ToastNotification saving{
+          automatic ? "AUTOSAVING..." : "SAVING...", {220, 235, 245}, UINT32_MAX};
+      constexpr std::chrono::milliseconds frameDelay{8};
+      while (pending.wait_for(std::chrono::milliseconds{0}) != std::future_status::ready) {
+        glfwPollEvents();
+        if (host.drawable()) {
+          int width, height;
+          host.dimensions(width, height);
+          savingFrame.vertices.resize(cityVertices);
+          drawToast(&savingFrame, width, saving, 0);
+          if (gpu.present(savingFrame)) {
+            performance.present(session.tick, session.tickIntervalMs,
+                                residents, width, height, true);
+          }
+        }
+        pending.wait_for(frameDelay);
+      }
+      saved = pending.get();
+      liveState.lastTickMs = host.timeMs();
+    }
     if (saved) {
       if(!automatic) {guideSaved=true;if(!namedSlot.empty()) activeSaveName=namedSlot;}
       notify(automatic?"AUTOSAVE COMPLETE":"GAME SAVED", true);
