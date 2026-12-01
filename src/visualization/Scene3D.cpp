@@ -222,9 +222,15 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
       }
       return std::max(0.f,height);
     }
-    return .55f*float(std::min({relief[index(x-1,z-1)],relief[index(x,z-1)],
-                               relief[index(x-1,z)],relief[index(x,z)]}));
+    return .55f*float(shared);
   };
+  static constexpr int subdivisions=4;
+  static const auto ridgeSines=[] {
+    std::array<float,subdivisions+1> values{};
+    for(int i=0;i<=subdivisions;++i)
+      values[i]=std::sin((float(i)/subdivisions)*3.14159265f);
+    return values;
+  }();
   for(int z=0;z<size.y;++z) for(int x=0;x<size.x;++x) {
     const Coord t{x,z};const auto& tile=map.getTile(t);
     PickParcel parcel(l,t);
@@ -239,27 +245,43 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
         {x+1.f,cornerHeight(x+1,z+1),z+1.f}, {float(x),cornerHeight(x,z+1),z+1.f}}};
       // Smooth interpolation has matching heights and tangents on shared
       // edges. A gentle rounded crest replaces the old tile-center pyramid.
-      const auto point=[&](float u,float v) -> WorldPoint {
-        const float su=u*u*(3.f-2.f*u),sv=v*v*(3.f-2.f*v);
+      std::array<std::array<WorldPoint,subdivisions+1>,subdivisions+1> points;
+      std::array<std::array<ProjectedPoint,subdivisions+1>,subdivisions+1> projected;
+      for(int u=0;u<=subdivisions;++u) {
+        const float fx=float(u)/subdivisions;
+        const float su=fx*fx*(3.f-2.f*fx);
         const float near=corners[0].y+(corners[1].y-corners[0].y)*su;
         const float far=corners[3].y+(corners[2].y-corners[3].y)*su;
-        const float crest=std::sin(u*3.14159265f)*std::sin(v*3.14159265f);
-        return {x+u,near+(far-near)*sv+.18f*crest*crest,z+v};
-      };
-      const auto slope=[&](WorldPoint a,WorldPoint b,WorldPoint peak) {
+        for(int v=0;v<=subdivisions;++v) {
+          const float fz=float(v)/subdivisions;
+          const float sv=fz*fz*(3.f-2.f*fz);
+          const float crest=ridgeSines[u]*ridgeSines[v];
+          points[v][u]={x+fx,near+(far-near)*sv+.18f*crest*crest,z+fz};
+          projected[v][u]=c.project(points[v][u]);
+        }
+      }
+      const auto slope=[&](WorldPoint a,WorldPoint b,WorldPoint peak,
+                           const ProjectedPoint& pa,const ProjectedPoint& pb,
+                           const ProjectedPoint& pc) {
+        if(c.perspective && pa.clipW<Camera3D::nearPlane &&
+           pb.clipW<Camera3D::nearPlane && pc.clipW<Camera3D::nearPlane) return;
         const float ux=b.x-a.x,uy=b.y-a.y,uz=b.z-a.z;
         const float vx=peak.x-a.x,vy=peak.y-a.y,vz=peak.z-a.z;
         const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
         const float length=std::sqrt(nx*nx+ny*ny+nz*nz);
         const float light=.72f+.28f*std::clamp((-nx*.4f-ny*.82f-nz*.4f)/length,0.f,1.f);
-        triangle(l,c,{{a,b,peak}},shade(ground,light));
+        const auto color=shade(ground,light);
+        if(picking) picking->addTriangle({a,b,peak},t);
+        setDrawColor(l,color.r,color.g,color.b,255);
+        emitTriangle(l,pa,pb,pc,false);
       };
-      constexpr int subdivisions=4;
       for(int v=0;v<subdivisions;++v) for(int u=0;u<subdivisions;++u) {
-        const float u0=float(u)/subdivisions,u1=float(u+1)/subdivisions;
-        const float v0=float(v)/subdivisions,v1=float(v+1)/subdivisions;
-        const auto a=point(u0,v0),b=point(u1,v0),d=point(u0,v1),e=point(u1,v1);
-        slope(a,b,e);slope(a,e,d);
+        const auto& a=points[v][u];
+        const auto& b=points[v][u+1];
+        const auto& d=points[v+1][u];
+        const auto& e=points[v+1][u+1];
+        slope(a,b,e,projected[v][u],projected[v][u+1],projected[v+1][u+1]);
+        slope(a,e,d,projected[v][u],projected[v+1][u+1],projected[v+1][u]);
       }
     } else if(cuts.count(t)) {
       constexpr float floor=-.95f;

@@ -24,6 +24,7 @@ struct Router {
   // the sparse search below. Reset only visited entries between searches.
   mutable std::vector<int> pressureBest;
   mutable std::vector<size_t> pressureTouched;
+  mutable std::unordered_map<size_t, std::vector<int>> residualSearches;
   Router(const CityMap& m,bool s,bool gridPower=false):map(m),width(m.getDimensions().x),sewer(s),remaining(m.getTileCount(),100),stationRemaining(m.getTileCount(),s?UtilityNetworkSystem::liftCapacity:UtilityNetworkSystem::boosterCapacity) {
     if(gridPower) for(size_t i=0;i<map.getTileCount();++i) {
       const Coord p{int(i%width),int(i/width)};
@@ -152,8 +153,24 @@ struct Router {
   }
   Route route(Coord from,Coord site,bool residual) const {
     if(hasStations) return sewer?pressurePath(from,site,residual):pressurePath(site,from,residual);
-    const auto tiles=path(search(site,residual),from,site);
-    return {tiles,{},sewer?0:height(site)+UtilityNetworkSystem::pumpHead-.05f*tiles.size()};
+    if (connectors(from).empty()) return {};
+    std::vector<int> uncached;
+    const std::vector<int>* parents = nullptr;
+    if (residual) {
+      auto found = residualSearches.find(index(site));
+      if (found != residualSearches.end()) {
+        parents = &found->second;
+      } else if (residualSearches.size() < 1048576 / map.getTileCount()) {
+        parents = &residualSearches.emplace(index(site), search(site, true)).first->second;
+      }
+    }
+    if (parents == nullptr) {
+      uncached = search(site, residual);
+      parents = &uncached;
+    }
+    auto tiles=path(*parents,from,site);
+    const float head=sewer?0:height(site)+UtilityNetworkSystem::pumpHead-.05f*tiles.size();
+    return {std::move(tiles),{},head};
   }
   std::vector<int> reach(Coord site) const {
     auto parent=search(site,false);
@@ -183,7 +200,13 @@ struct Router {
       for(auto i:selected.tiles) volume=std::min(volume,remaining[i]);
       for(auto i:selected.stations) volume=std::min(volume,stationRemaining[i]);
       if(volume<=epsilon) break;
-      for(auto i:selected.tiles) remaining[i]-=volume;
+      bool saturated = false;
+      for(auto i:selected.tiles) {
+        remaining[i]-=volume;
+        saturated |= remaining[i]<=epsilon;
+      }
+      // Residual searches only depend on whether a pipe can still carry flow.
+      if (saturated) residualSearches.clear();
       for(auto i:selected.stations) stationRemaining[i]-=volume;
       facilityRemaining-=volume;amount-=volume;total+=volume;
     }
