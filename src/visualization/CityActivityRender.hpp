@@ -36,7 +36,10 @@ inline void drawCityActivity3D(DrawList* list,const Camera3D& camera,
       const bool truck=a.kind==CityActivity::Kind::Truck;
       const float length=truck ? .42f : .30f,width=.15f;
       activityBox(list,camera,a,length,width,.035f,truck ? .16f : .10f,activityColor(a));
-      activityBox(list,camera,a,length*.5f,width*.8f,truck ? .195f : .135f,.045f,{53,77,91});
+      auto cabin=a;
+      const float cabinOffset=length*(truck ? .23f : -.16f);
+      cabin.x+=a.dx*cabinOffset;cabin.z+=a.dz*cabinOffset;
+      activityBox(list,camera,cabin,length*.5f,width*.8f,truck ? .195f : .135f,.045f,{53,77,91});
     }
   }
 }
@@ -56,6 +59,11 @@ inline void drawCityActivityTopDown(DrawList* list,const std::vector<CityActivit
                r=point(length/2,width/2),s=point(-length/2,width/2);
     const auto color=activityColor(a);setDrawColor(list,color.r,color.g,color.b,255);
     list->triangle(p.x,p.y,q.x,q.y,r.x,r.y);list->triangle(p.x,p.y,r.x,r.y,s.x,s.y);
+    if(!person) {
+      const auto nose=point(length*.36f,0);
+      setDrawColor(list,237,227,177,255);
+      list->triangle(q.x,q.y,r.x,r.y,nose.x,nose.y);
+    }
   }
 }
 }

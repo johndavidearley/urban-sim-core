@@ -57,6 +57,7 @@
 #include "src/visualization/IsometricProjection.hpp"
 #include "src/world/CityMap.hpp"
 #include "src/world/TerrainGenerator.hpp"
+#include "src/gameplay/StarterHighway.hpp"
 #include "src/world/Zoning.hpp"
 
 #include "src/visualization/VisualizerHud.hpp"
@@ -223,15 +224,21 @@ int runVisualizer(int argc, char *argv[], visualizer::PlaytestBridge *bridge) {
   if (bridge && start.loadSession && !startupError.empty())
     throw std::runtime_error("Session load failed: " + startupError);
 
+  const bool newCityWithHighway = !loadedAtStartup && (!bridge || start.starterHighway);
   if (!loadedAtStartup) {
     if (start.generateTerrain) {
       TerrainParams terrain;
-      if (bridge && bridge->journeyTerrain && mapSize == 96)
+      if (newCityWithHighway) {
+        terrain.roadCorridor = starter_highway::corridor(map);
+        const Coord end = starter_highway::junction(map);
+        terrain.buildArea = TerrainBuildArea{{end.x - 3, end.y - 4}, {end.x + 5, end.y + 4}};
+      }
+      else if (bridge && bridge->journeyTerrain && mapSize == 96)
         terrain.buildArea = TerrainBuildArea{{4, 34}, {70, 66}};
       TerrainGenerator::generate(map, bridge ? bridge->terrainSeed : 42u, terrain);
     }
-    // A new game is intentionally empty: the player establishes the first
-    // road, zones, and services through the same tools used thereafter.
+    if (newCityWithHighway)
+      starter_highway::build(roads);
     facilities.clear();
     liveState.demand = Zoning::calculateDemand(1000u);
     liveState.paused = true;
@@ -537,7 +544,10 @@ int runVisualizer(int argc, char *argv[], visualizer::PlaytestBridge *bridge) {
     cameraOffsetY = 0;
     centerCameraOn(center,windowWidth*.5f,windowHeight*.5f);
   };
-  focusDevelopedArea();
+  if (newCityWithHighway)
+    centerCameraOn(starter_highway::junction(map),windowWidth*.5f,windowHeight*.5f);
+  else
+    focusDevelopedArea();
 
   bool lastActionSuccess = true;
   auto notify = [&](const std::string &message, bool success) {
@@ -840,7 +850,8 @@ int runVisualizer(int argc, char *argv[], visualizer::PlaytestBridge *bridge) {
     if(action==1) {settingsHelp=true;settingsToggle();return;}
     if(action!=0) return;
     switch(onboardingStep) {
-      case city_guide::Road:activatePaletteTool(PaletteTool::Road);break;
+      case city_guide::Road:
+      case city_guide::Highway:activatePaletteTool(PaletteTool::Road);break;
       case city_guide::Zones:activatePaletteTool(PaletteTool::Zone);selectedZone=ZoneType::Residential;break;
       case city_guide::Power:case city_guide::PowerRepair:
         activatePaletteTool(PaletteTool::Service);selectedService=ServiceType::Power;selectedPowerSource=PowerSourceType::Generic;break;

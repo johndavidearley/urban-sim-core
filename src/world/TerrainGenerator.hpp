@@ -22,6 +22,7 @@ struct TerrainParams {
   float terrainFraction = 0.12f;  // share marked rough terrain/hills (type 1)
   int smoothingPasses = 4;        // box-blur passes; higher = larger, smoother regions
   std::optional<TerrainBuildArea> buildArea;  // Keep the base grade and buildable tile type.
+  std::optional<TerrainBuildArea> roadCorridor;
 };
 
 struct TerrainStats {

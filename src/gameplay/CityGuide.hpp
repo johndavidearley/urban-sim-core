@@ -1,15 +1,17 @@
 #pragma once
+#include "src/gameplay/StarterHighway.hpp"
 #include "src/systems/ServiceSystem.hpp"
 #include <algorithm>
 
 namespace city_guide {
 // Preserve the original IDs for existing diagnostics; new steps are additive.
 enum Step { Road=0,Zones=1,Time=2,Power=3,Water=4,Budget=5,Complete=6,
-  Pipes=7,Sanitation=8,Drainage=9,Save=10,WaterRepair=11,PowerRepair=12,Waste=13 };
+  Pipes=7,Sanitation=8,Drainage=9,Save=10,WaterRepair=11,PowerRepair=12,Waste=13,Highway=14 };
 struct Copy {const char* title;const char* detail;const char* hint;const char* action;};
 inline Copy copy(int step) {
   switch(step) {
     case Road:return {"BUILD A ROAD","Roads connect homes, jobs and service sites.","Select Roads, then drag a short street.","SELECT ROADS"};
+    case Highway:return {"CONNECT TO THE HIGHWAY","Build your first street from the highway approach.","Select Roads, then drag from its end.","SELECT ROADS"};
     case Zones:return {"ZONE HOMES AND JOBS","Zone homes and shops or industry beside roads.","Click Zoning again to choose a zone type.","SELECT ZONING"};
     case Power:return {"PLACE POWER","Choose a power plant beside a road.","Coal/generic power gives steady starter supply.","SELECT POWER"};
     case PowerRepair:return {"RESTORE ELECTRICITY","Check generation, funding and road reach.","Add a plant or extend coverage to dark parcels.","SHOW POWER"};
@@ -39,6 +41,7 @@ inline int evaluate(const CityMap& map,const RoadNetwork& roads,
   }
   const auto has=[&](ServiceType type) {return std::any_of(facilities.begin(),facilities.end(),[&](const auto& f){return f.type==type && f.quality>0;});};
   if(roads.getRoadCount()==0) return Road;
+  if(!homes && !jobs && starter_highway::needsFirstStreet(map, roads)) return Highway;
   if(!homes||!jobs) return Zones;
   if(!has(ServiceType::Power)) return Power;
   if(powerMissing) return PowerRepair;

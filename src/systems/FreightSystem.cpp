@@ -81,9 +81,11 @@ FreightSummary FreightSystem::simulate(const CityMap &map, RoadNetwork &roads,
   for (const auto &consumer : consumers)
     summary.goodsConsumed += consumer.remaining;
   if (cache && (cache->topologyVersion != roads.getTopologyVersion() ||
+                cache->routingVersion != roads.getRoutingVersion() ||
                 cache->storeVersion != store.getMutationVersion())) {
     cache->paths.clear();
     cache->topologyVersion = roads.getTopologyVersion();
+    cache->routingVersion = roads.getRoutingVersion();
     cache->storeVersion = store.getMutationVersion();
   }
   const auto ship = [&](Coord from, Coord to, int64_t goods,
@@ -95,7 +97,7 @@ FreightSummary FreightSystem::simulate(const CityMap &map, RoadNetwork &roads,
       return false;
     }
     Pathfinding::Path path;
-    const RoadNetwork::EdgeKey key{origin, destination};
+    const RouteEndpointKey key{origin, destination};
     if (cache) {
       if (cache->paths.size() >= kMaxCachedRoutes && !cache->paths.count(key))
         cache->paths.clear();

@@ -169,6 +169,7 @@ struct StartScreenResult {
   bool loadSession = false;
   int mapSize = 64;
   bool generateTerrain = true;
+  bool starterHighway = false;  // Opt in from the bridge's empty test fixture.
 };
 
 const char* overlayModeName(OverlayMode mode);

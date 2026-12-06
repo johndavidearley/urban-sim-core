@@ -430,7 +430,12 @@ StartScreenResult runStartScreen(WindowHost& host, VulkanRenderer& gpu, DrawList
         if (command == "city" && (args.at("action") == "new" || args.at("action") == "load")) {
           const int size=args.value("size",64);
           if(size!=32 && size!=64 && size!=96) throw std::runtime_error("Map size must be 32, 64, or 96");
-          result.mapSize=size; result.generateTerrain=args.value("terrain",false); result.loadSession=args.at("action")=="load"; choosing=false; return Json::object();
+          result.mapSize=size;
+          result.generateTerrain=args.value("terrain",false);
+          result.starterHighway=args.value("starter_highway",false);
+          result.loadSession=args.at("action")=="load";
+          choosing=false;
+          return Json::object();
         }
         throw std::runtime_error("Command requires gameplay; use city new/load or start-screen input");
       });

@@ -98,6 +98,8 @@ existing saves and does not change simulation construction rules.
 Roads support both freeform and grid-snapped placement. Activate **R**, then
 use the road toolbar (or **L**) to select Grid Drag, Line, Curve, or Roundabout.
 **O** toggles snapping, and **A** cycles Local, Arterial, Highway, and One-way Ramp.
+New cities open at the end of a prebuilt highway from the west map edge. Drag
+a local street from the arterial approach to start your city.
 Line uses start/end clicks; Curve uses start/control/end clicks; Roundabout uses
 center/radius clicks (minimum radius 2 tiles). Ramps flow from start to end,
 roundabouts circulate clockwise, and nearby road endpoints join automatically.

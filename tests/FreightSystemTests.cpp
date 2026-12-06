@@ -40,6 +40,26 @@ TEST(FreightSystem, ExplicitGatewaysSplitImportsWithoutDuplicateTruckLegs) {
   EXPECT_EQ(r.importedGoods+r.unroutedGoods,r.goodsConsumed);
 }
 
+TEST(FreightSystem, CachedImportsDoNotAuthorizeReverseExports) {
+  FreightCity city;
+  const auto shop=city.add(BuildingType::Commercial,{20,7},100);
+  const auto factory=city.add(BuildingType::Industrial,{20,9},0);
+  ASSERT_TRUE(city.roads.setOneWay({10,8},{11,8},true));
+  FreightRouteCache cache;
+  EXPECT_GT(FreightSystem::simulate(city.map,city.roads,city.store,&cache).importedGoods,0);
+
+  city.store.getBuilding(shop)->occupancy=0;
+  city.store.getBuilding(factory)->occupancy=100;
+  const auto blocked=FreightSystem::simulate(city.map,city.roads,city.store,&cache);
+  EXPECT_EQ(blocked.exportedGoods,0);
+  EXPECT_GT(blocked.unroutedGoods,0);
+
+  ASSERT_TRUE(city.roads.setOneWay({11,8},{10,8},true));
+  const auto reopened=FreightSystem::simulate(city.map,city.roads,city.store,&cache);
+  EXPECT_GT(reopened.exportedGoods,0);
+  EXPECT_EQ(reopened.unroutedGoods,0);
+}
+
 TEST(FreightSystem, DomesticSupplyPrecedesCapacityLimitedExternalExports) {
   FreightCity city;
   city.add(BuildingType::Industrial,{6,7},100);

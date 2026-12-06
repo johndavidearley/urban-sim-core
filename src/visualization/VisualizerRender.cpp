@@ -155,15 +155,16 @@ void drawNormalTileDetail(DrawList *renderer, const CityMap &map,
   }
 
   if (tile.hasRoad && (!roads || roads->hasLegacyRoadAt(coord))) {
-    bool arterial = false;
+    bool arterial = false, highway = false;
     if (roads)
-      for (Coord delta : {Coord{1, 0}, Coord{-1, 0}, Coord{0, 1}, Coord{0, -1}})
-        arterial |= roads->hasRoad(
-                        coord, Coord{coord.x + delta.x, coord.y + delta.y}) &&
-                    roads->getRoadClass(
-                        coord, Coord{coord.x + delta.x, coord.y + delta.y}) ==
-                        RoadClass::Arterial;
-    const int roadWidth = std::max(4, size * (arterial ? 4 : 3) / 5);
+      for (Coord delta : {Coord{1, 0}, Coord{-1, 0}, Coord{0, 1}, Coord{0, -1}}) {
+        const Coord next{coord.x + delta.x, coord.y + delta.y};
+        if (!roads->hasRoad(coord,next)) continue;
+        const auto roadClass=roads->getRoadClass(coord,next);
+        arterial |= roadClass==RoadClass::Arterial || roadClass==RoadClass::Highway;
+        highway |= roadClass==RoadClass::Highway;
+      }
+    const int roadWidth = std::max(4, size * (highway ? 9 : arterial ? 8 : 6) / 10);
     const int half = roadWidth / 2;
     const int centerX = x + size / 2;
     const int centerY = y + size / 2;

@@ -14,7 +14,14 @@ public:
   enum class Kind { Car, Truck, Pedestrian };
   struct Waypoint {float x,z,y,distance;};
   struct Trip { Kind kind; std::vector<Coord> path; float phase,speed; uint32_t color;
-    std::vector<Waypoint> geometry{}; };
+    std::vector<Waypoint> geometry{};
+    bool returns=false, singleLane=false;
+    float length() const {return geometry.empty() ? float(path.size()-1) : geometry.back().distance;}
+    float cycleLength() const {
+      if(!returns) return length();
+      return singleLane ? length()*(1+1/reverseSpeed) : 2*(length()+turnLength);
+    }
+  };
   struct Actor { Kind kind; float x,z,dx,dz; uint32_t color; float y=0; };
   static constexpr size_t maxCars=192,maxTrucks=64,maxPedestrians=96;
   const std::vector<Trip>& trips() const {return trips_;}
@@ -71,23 +78,30 @@ public:
       std::sort(next.begin(),next.end(),[](Coord a,Coord b){return std::tie(a.y,a.x)<std::tie(b.y,b.x);});
       next.erase(std::unique(next.begin(),next.end()),next.end());
     }
-    const auto route=[&](Coord a,Coord b,const auto& graph,uint32_t seed) {
+    std::unordered_map<RoadNetwork::EdgeKey,RoadNetwork::EdgeTrafficInfo,RoadNetwork::EdgeKeyHash> loads;
+    for(const auto& e:edges) loads.emplace(RoadNetwork::EdgeKey{e.from,e.to},e);
+    const auto route=[&](Coord a,Coord b,const auto& graph,uint32_t seed,bool pedestrian) {
       std::vector<Coord> path{a,b};
+      const bool singleLane=isSingleLane(loads.at({a,b}));
       for(size_t hop=0;hop<10;++hop) {
         const auto found=graph.find(path.back());if(found==graph.end()) break;
+        const auto previous=path[path.size()-2];
+        // A return maneuver stays within one lane layout. Each side of a
+        // lane transition has its own representatives.
+        const auto eligible=[&](Coord next) {
+          return next!=previous && (pedestrian ||
+            isSingleLane(loads.at({path.back(),next}))==singleLane);
+        };
         size_t count=0;
-        for(auto p:found->second) if(p!=path[path.size()-2]) ++count;
+        for(auto p:found->second) if(eligible(p)) ++count;
         if(!count) break;
         size_t selected=(seed+uint32_t(hop)*17u)%count;
-        const auto previous=path[path.size()-2];
-        for(auto p:found->second) if(p!=previous && selected--==0) {path.push_back(p);break;}
+        for(auto p:found->second) if(eligible(p) && selected--==0) {path.push_back(p);break;}
       }
       return path;
     };
     size_t cars=0,trucks=0,people=0;
     // Special roads use the same Bezier centerlines and height profile as rendering.
-    std::unordered_map<RoadNetwork::EdgeKey,RoadNetwork::EdgeTrafficInfo,RoadNetwork::EdgeKeyHash> loads;
-    for(const auto& e:edges) loads.emplace(RoadNetwork::EdgeKey{e.from,e.to},e);
     for(const auto& alignment:roads.alignments()) {
       if(alignment.curves.empty() || alignment.path.size()<2) continue;
       const auto nodes=alignment.routingPath();
@@ -133,7 +147,7 @@ public:
       if(e.currentLoad>0 && roads.canTravel(a,b)) {
         const auto add=[&](Kind kind,size_t& count,size_t limit,int wanted,float speed) {
           if(count>=limit) return;
-          const auto path=route(a,b,kind==Kind::Truck ? hauling : driving,seed);
+          const auto path=route(a,b,kind==Kind::Truck ? hauling : driving,seed,false);
           for(int i=0;i<wanted && count<limit;++i,++count)
             trips_.push_back({kind,path,float((seed+uint32_t(i)*997u)%4093u)/4093.f,speed,seed+uint32_t(i)});
         };
@@ -143,10 +157,11 @@ public:
       }
       if(people<maxPedestrians && e.roadClass!=RoadClass::Highway && e.roadClass!=RoadClass::Ramp &&
          (occupied.count(a)||occupied.count(b))) {
-        const auto path=route(a,b,walking,seed);
+        const auto path=route(a,b,walking,seed,true);
         trips_.push_back({Kind::Pedestrian,path,float(seed%4093u)/4093.f,.17f,seed});++people;
       }
     }
+    for(auto& trip:trips_) configureReturn(trip,roads,loads);
     // A new traffic measurement may change speed, but must not teleport an
     // existing representative backward/forward along its unchanged route.
     if(sameNetwork) {
@@ -156,7 +171,7 @@ public:
         const auto range=old.equal_range((uint64_t(trip.kind)<<32)|trip.color);
         for(auto it=range.first;it!=range.second;++it) if(it->second->path==trip.path) {
           const auto& before=*it->second;
-          const float length=trip.geometry.empty() ? float(trip.path.size()-1) : trip.geometry.back().distance;
+          const float length=trip.cycleLength();
           double phase=before.phase+seconds_*(before.speed-trip.speed)/length;
           phase-=std::floor(phase);trip.phase=float(phase);break;
         }
@@ -166,24 +181,60 @@ public:
   std::vector<Actor> actors() const {
     std::vector<Actor> result;result.reserve(trips_.size());
     for(const auto& trip:trips_) {
+      const float length=trip.length(), cycle=trip.cycleLength();
+      const float progress=float(std::fmod(seconds_*trip.speed+trip.phase*cycle,cycle));
+      if(!trip.returns || progress<length) {
+        result.push_back(sample(trip,progress,1));
+      } else if(trip.singleLane) {
+        result.push_back(sample(trip,length-(progress-length)*reverseSpeed,1));
+      } else if(progress<length+turnLength) {
+        result.push_back(turn(trip,length,1,(progress-length)/turnLength));
+      } else if(progress<2*length+turnLength) {
+        result.push_back(sample(trip,2*length+turnLength-progress,-1));
+      } else {
+        result.push_back(turn(trip,0,-1,(progress-2*length-turnLength)/turnLength));
+      }
+    }
+    return result;
+  }
+private:
+  static constexpr float laneOffset=.14f, pi=3.14159265f, turnLength=pi*laneOffset, reverseSpeed=.5f;
+  static bool isSingleLane(const RoadNetwork::EdgeTrafficInfo& edge) {
+    return edge.oneWay || edge.roadClass==RoadClass::Ramp;
+  }
+
+  template<class Loads>
+  static void configureReturn(Trip& trip,const RoadNetwork& roads,const Loads& loads) {
+    if(trip.kind==Kind::Pedestrian) return;
+    const auto deadEnd=[&](Coord p) {
+      const auto* node=roads.getNode(p);
+      if(!node || node->adjacent.size()!=1) return false;
+      const Coord neighbor=node->adjacent.front().coord;
+      if(roads.getRoadClass(p,neighbor)!=RoadClass::Highway) return true;
+      const Coord tile=roadTile(p), inward=roadTile(neighbor);
+      const Coord size=roads.getCityMap().getDimensions();
+      return !((tile.x==0 && tile.x<inward.x) || (tile.y==0 && tile.y<inward.y) ||
+               (tile.x==size.x-1 && tile.x>inward.x) || (tile.y==size.y-1 && tile.y>inward.y));
+    };
+    trip.returns=deadEnd(trip.path.front()) || deadEnd(trip.path.back());
+    const auto edge=loads.find({trip.path[0],trip.path[1]});
+    trip.singleLane=edge!=loads.end() && isSingleLane(edge->second);
+  }
+
+  static Actor sample(const Trip& trip,float distance,float direction,float offset=laneOffset) {
+      const float side=trip.kind==Kind::Pedestrian ? .39f : trip.singleLane ? 0.f : offset*direction;
       if(!trip.geometry.empty()) {
-        const float length=trip.geometry.back().distance;
-        const float distance=float(std::fmod(seconds_*trip.speed+trip.phase*length,length));
         const auto next=std::upper_bound(trip.geometry.begin(),trip.geometry.end(),distance,
           [](float value,const Waypoint& p){return value<p.distance;});
-        if(next==trip.geometry.end() || next==trip.geometry.begin()) continue;
-        const auto& a=*(next-1);const auto& b=*next;
+        const auto end=std::clamp(next,trip.geometry.begin()+1,trip.geometry.end()-1);
+        const auto& a=*(end-1);const auto& b=*end;
         const float span=std::max(.00001f,b.distance-a.distance),t=(distance-a.distance)/span;
         const float dx=(b.x-a.x)/span,dz=(b.z-a.z)/span;
-        const float side=trip.kind==Kind::Pedestrian ? .39f : .14f;
-        result.push_back({trip.kind,a.x+(b.x-a.x)*t-dz*side,a.z+(b.z-a.z)*t+dx*side,
-          dx,dz,trip.color,a.y+(b.y-a.y)*t});
-        continue;
+        return {trip.kind,a.x+(b.x-a.x)*t-dz*side,a.z+(b.z-a.z)*t+dx*side,
+          dx*direction,dz*direction,trip.color,a.y+(b.y-a.y)*t};
       }
-      const float length=float(trip.path.size()-1);
-      const float progress=float(std::fmod(seconds_*trip.speed+trip.phase*length,length));
-      const auto segment=std::min(size_t(progress),trip.path.size()-2);
-      const float t=progress-float(segment);
+      const auto segment=std::min(size_t(distance),trip.path.size()-2);
+      const float t=distance-float(segment);
       const auto a=trip.path[segment],b=trip.path[segment+1];
       const float dx=float(b.x-a.x),dz=float(b.y-a.y);
       auto normal=[&](size_t i) {
@@ -192,13 +243,20 @@ public:
       const auto n=normal(segment);
       const auto start=segment ? (normal(segment-1)+n)*.5f : n;
       const auto end=segment+2<trip.path.size() ? (n+normal(segment+1))*.5f : n;
-      const float side=trip.kind==Kind::Pedestrian ? .39f : .14f;
-      result.push_back({trip.kind,a.x+.5f+dx*t+side*(start.x+(end.x-start.x)*t),
-        a.y+.5f+dz*t+side*(start.y+(end.y-start.y)*t),dx,dz,trip.color});
-    }
-    return result;
+      return {trip.kind,a.x+.5f+dx*t+side*(start.x+(end.x-start.x)*t),
+        a.y+.5f+dz*t+side*(start.y+(end.y-start.y)*t),dx*direction,dz*direction,trip.color};
   }
-private:
+
+  static Actor turn(const Trip& trip,float distance,float direction,float fraction) {
+    auto actor=sample(trip,distance,direction,0.f);
+    const float dx=actor.dx,dz=actor.dz;
+    const float along=std::sin(pi*fraction),across=std::cos(pi*fraction);
+    actor.x+=laneOffset*(dx*along-dz*across);
+    actor.z+=laneOffset*(dz*along+dx*across);
+    actor.dx=dx*across+dz*along;
+    actor.dz=dz*across-dx*along;
+    return actor;
+  }
   bool valid_=false,clockValid_=false;
   uint32_t tick_=0,lastMs_=0;
   uint64_t topology_=0,routing_=0,buildings_=0;

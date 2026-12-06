@@ -681,7 +681,7 @@ void drawCompactGameplayHud(DrawList *renderer, int windowWidth, bool paused,
                std::to_string(change.net),
            {175, 205, 235}, 1);
   drawText(renderer, x + 10, y + 65,
-           "TRUCKS " + std::to_string(freight.trucks) + " UNROUTED " +
+           "TRUCKS " + std::to_string(freight.trucks) + " / UNROUTED GOODS " +
                std::to_string(freight.unroutedGoods),
            {175, 205, 235}, 1);
   if (civic) {

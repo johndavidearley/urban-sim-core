@@ -13,25 +13,6 @@
 
 class TransitOffload;
 
-// A commute's endpoints, independent of congestion weight - the parallel
-// pathfinding phase in runCommuteLoop always runs immediately after
-// RoadNetwork::resetCongestion(), so every edge is at zero load when those
-// paths are computed and the result depends on topology and road classes.
-struct RouteEndpointKey {
-  glm::ivec2 origin;
-  glm::ivec2 destination;
-
-  bool operator==(const RouteEndpointKey& other) const {
-    return origin == other.origin && destination == other.destination;
-  }
-};
-
-struct RouteEndpointKeyHash {
-  size_t operator()(const RouteEndpointKey& key) const {
-    return hashCombine(Vec2Hash{}(key.origin), Vec2Hash{}(key.destination));
-  }
-};
-
 // Caller-owned cache of class-aware free-flow paths, reused across ticks
 // the same way ServiceCoverageCache/TransitCoverageCache persist across
 // CitySimulator ticks. Road topology in an autonomous --simulate run only

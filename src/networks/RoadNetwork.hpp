@@ -39,6 +39,21 @@ struct RoadNodeIdHash {
   }
 };
 
+// Path caches preserve endpoint order even though the road's edge key is shared.
+struct RouteEndpointKey {
+  Coord origin;
+  Coord destination;
+  bool operator==(const RouteEndpointKey& other) const {
+    return origin == other.origin && destination == other.destination;
+  }
+};
+
+struct RouteEndpointKeyHash {
+  size_t operator()(const RouteEndpointKey& key) const {
+    return hashCombine(Vec2Hash{}(key.origin), Vec2Hash{}(key.destination));
+  }
+};
+
 
 // Aggregate trip/truck throughput per simulation traffic pass, not lane count.
 constexpr float kLocalRoadCapacity = 100.0f;

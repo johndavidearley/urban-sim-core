@@ -82,7 +82,8 @@ TerrainStats TerrainGenerator::generate(CityMap& map, uint32_t seed, const Terra
                  static_cast<int>(index / static_cast<size_t>(width))};
   };
   const auto reserved = [&](Coord pos) {
-    return params.buildArea && params.buildArea->contains(pos);
+    return (params.buildArea && params.buildArea->contains(pos)) ||
+           (params.roadCorridor && params.roadCorridor->contains(pos));
   };
 
   // A continuous meandering river feeds a broad lake. Grow its shoreline

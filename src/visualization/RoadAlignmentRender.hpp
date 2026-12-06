@@ -74,10 +74,15 @@ inline void drawAlignment3D(DrawList* list,const Camera3D& camera,const RoadAlig
     }
   }
   const RGB white{225,229,216},yellow{225,198,94};
+  const bool close=camera.scale>=24.f;
   if(a.roadClass==RoadClass::Highway) {
-    ribbon(.025f,-width*.4f,.024f,white);ribbon(.025f,width*.4f,.024f,white);
-    ribbon(.025f,-.035f,.025f,yellow);ribbon(.025f,.035f,.025f,yellow);
-  } else if(!a.oneWay) ribbon(.025f,0,.024f,yellow);
+    if(close) {
+      ribbon(.036f,-width*.4f,.024f,white);ribbon(.036f,width*.4f,.024f,white);
+      ribbon(.03f,-.038f,.025f,yellow);ribbon(.03f,.038f,.025f,yellow);
+    } else ribbon(.065f,0,.025f,yellow);
+  } else if(!a.oneWay && (close || a.roadClass==RoadClass::Arterial)) {
+    ribbon(.046f,0,.024f,yellow);
+  }
   if(a.oneWay) {
     for(const auto& curve:a.curves) for(float t:{.25f,.75f}) {
       const auto p=curve.point(t),d=curve.tangent(t);

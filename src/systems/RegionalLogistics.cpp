@@ -1,5 +1,6 @@
 #include "RegionalLogistics.hpp"
 #include "src/gameplay/TerminalTool.hpp"
+#include "src/gameplay/StarterHighway.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -67,7 +68,7 @@ LogisticsPlan planLogistics(const CityMap& map, const RoadNetwork& roads,
   uint32_t roadId=UINT32_MAX;
   while (ids.count(roadId)) --roadId;
   Connection road; road.id=roadId; road.goodsPerTick=kRoadGoodsPerTick;
-  road.origin=road.entrance={0,map.getDimensions().y/2};
+  road.origin=road.entrance=starter_highway::gateway(map);
   const auto roadAccess=roads.hasRoadAdjacency(road.entrance) ? Access::Ready : Access::MissingEntrance;
   LogisticsPlan result;
   result.offers.push_back({road,roadAccess});

@@ -209,3 +209,37 @@ TEST(CityActivity, HighwayDoesNotInventSidewalkWalkers) {
   store.getBuilding(home)->occupancy=75;
   activity.refresh(roads,store,0);EXPECT_TRUE(activity.trips().empty());
 }
+
+TEST(CityActivity, DeadEndVehiclesTurnOrReverseWithoutJumping) {
+  for(bool singleLane:{false,true}) {
+    SCOPED_TRACE(singleLane);
+    CityMap map({16,16});RoadNetwork roads(map);EntityStore store;CityActivity activity;
+    const Coord from{4,6},to{5,6};
+    roads.buildRoad(from,to);
+    if(singleLane) roads.setOneWay(from,to,true);
+    roads.addFreightLoad(from,to,10);
+    activity.refresh(roads,store,0);
+    ASSERT_EQ(activity.actors().size(),1u);
+    ASSERT_TRUE(activity.trips().front().returns);
+    auto previous=activity.actors().front();
+    bool movedEast=false,movedWest=false,turned=false;
+    float minimumZ=previous.z,maximumZ=previous.z;
+    activity.advance(0,false);
+    for(uint32_t ms=25;ms<=12000;ms+=25) {
+      activity.advance(ms,false);
+      const auto actors=activity.actors();
+      ASSERT_EQ(actors.size(),1u);
+      const auto& actor=actors.front();
+      EXPECT_LT(std::hypot(actor.x-previous.x,actor.z-previous.z),.02f);
+      movedEast|=actor.x>previous.x+.001f;
+      movedWest|=actor.x<previous.x-.001f;
+      turned|=std::abs(actor.dz)>.9f;
+      minimumZ=std::min(minimumZ,actor.z);maximumZ=std::max(maximumZ,actor.z);
+      if(singleLane) EXPECT_FLOAT_EQ(actor.dx,1.f);
+      previous=actor;
+    }
+    EXPECT_TRUE(movedEast && movedWest);
+    EXPECT_EQ(turned,!singleLane);
+    EXPECT_NEAR(maximumZ-minimumZ,singleLane ? 0.f : .28f,.001f);
+  }
+}

@@ -238,7 +238,17 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
     // Keep offscreen towers: their roof can extend several tiles above the ground.
     if(!c.perspective && (center.x < -c.scale*8 || center.x > l->viewportWidth+c.scale*8 ||
        center.y < -c.scale*2 || center.y > l->viewportHeight+c.scale*12)) continue;
-    const RGB ground=tileColor(map,roads,store,t,mode==OverlayMode::Transit ? OverlayMode::Zone : mode,facilities,heat,penalty);
+    const bool streetDetail=mode==OverlayMode::Zone || mode==OverlayMode::Transit;
+    const bool openGrass=tile.type==0 && !tile.hasRoad && !tile.buildingId &&
+      !tile.regionalConnectionId && tile.zone==0 && !sites.count(t);
+    const uint32_t foliage=uint32_t(x)*73856093u ^ uint32_t(z)*19349663u;
+    const uint32_t grove=uint32_t(x/8)*83492791u ^ uint32_t(z/8)*2654435761u;
+    RGB ground=tileColor(map,roads,store,t,mode==OverlayMode::Transit ? OverlayMode::Zone : mode,facilities,heat,penalty);
+    if(streetDetail && tile.type!=2 && tile.zone && !tile.hasRoad && !sites.count(t)) {
+      const RGB soil=terrainTint(tile,zoneColor(0));
+      ground={uint8_t((3*soil.r+ground.r)/4),uint8_t((3*soil.g+ground.g)/4),
+              uint8_t((3*soil.b+ground.b)/4)};
+    }
     if(relief[index(x,z)]>0) {
       const std::array<WorldPoint,4> corners{{
         {float(x),cornerHeight(x,z),float(z)}, {x+1.f,cornerHeight(x+1,z),float(z)},
@@ -322,16 +332,50 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
       continue;
     }
     if(tile.hasRoad && roads.hasLegacyRoadAt(t)) {
-      bool arterial=false;
-      for(Coord d:{Coord{1,0},Coord{-1,0},Coord{0,1},Coord{0,-1}}) {
+      bool arterial=false, highway=false;
+      constexpr std::array<Coord,4> directions{{{1,0},{-1,0},{0,1},{0,-1}}};
+      std::array<bool,4> connected{};
+      int connections=0;
+      for(size_t i=0;i<directions.size();++i) {
+        const Coord d=directions[i];
         Coord n{t.x+d.x,t.y+d.y};
-        if(roads.hasRoad(t,n)) arterial |= roads.getRoadClass(t,n)==RoadClass::Arterial;
+        connected[i]=roads.hasRoad(t,n);
+        if(connected[i]) {
+          ++connections;
+          const auto roadClass=roads.getRoadClass(t,n);
+          arterial |= roadClass==RoadClass::Arterial || roadClass==RoadClass::Highway;
+          highway |= roadClass==RoadClass::Highway;
+        }
       }
-      const float width=arterial ? .76f : .55f, margin=(1-width)*.5f;
-      const RGB asphalt=(mode==OverlayMode::Zone || mode==OverlayMode::Transit) ? RGB{57,63,70} : ground;
-      const RGB stripe{223,202,133};
+      const float width=highway ? roadWidth(RoadClass::Highway) : arterial ? .76f : .55f;
+      const float margin=(1-width)*.5f;
+      const RGB asphalt=streetDetail ? RGB{65,71,76} : ground;
+      const RGB stripe{204,183,119};
+      const RGB curb{172,169,148}, edgePaint{213,214,202};
+      // Fine paint aliases into dots when its projected width is subpixel.
+      const bool closeStreet=c.scale>=24.f;
+      const bool horizontal=connected[0] || connected[1];
+      const bool vertical=connected[2] || connected[3];
+      const bool straight=horizontal!=vertical && connections==2;
+      const bool mapExit=connections==1 && ((x==0 && connected[0]) ||
+        (x==size.x-1 && connected[1]) || (z==0 && connected[2]) ||
+        (z==size.y-1 && connected[3]));
       const auto curve=roadCurve(map,&roads,t);
-      if(curve.valid) {
+      if(streetDetail && highway && (straight || mapExit)) {
+        const auto strip=[&](float along,float across,float length,float span,float height,RGB color) {
+          if(horizontal) slab(l,c,x+along,z+across,length,span,height,color);
+          else slab(l,c,x+across,z+along,span,length,height,color);
+        };
+        strip(0,.025f,1,.95f,.011f,curb);
+        strip(0,.065f,1,.87f,.012f,asphalt);
+        strip(0,.435f,1,.13f,.015f,{109,123,90});
+        if(closeStreet) {
+          for(float offset:{.085f,.411f,.565f,.891f})
+            strip(0,offset,1,.036f,.018f,edgePaint);
+          for(float offset:{.26f,.73f})
+            strip(.28f,offset,.42f,.035f,.018f,edgePaint);
+        }
+      } else if(curve.valid) {
         const auto ribbon=[&](float w,float offset,float y,RGB color) {
           curve.ribbon(w,offset,[&](const std::array<glm::vec2,4>& points) {
             std::array<WorldPoint,4> world;
@@ -339,20 +383,35 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
             quad(l,c,world,color);
           });
         };
+        if(streetDetail && !highway) ribbon(width+.13f,0,.011f,curb);
         ribbon(width,0,.012f,asphalt);
-        if(arterial) {ribbon(.025f,-.045f,.016f,stripe);ribbon(.025f,.045f,.016f,stripe);}
-        else ribbon(.025f,0,.016f,stripe);
+        if(arterial && closeStreet) {ribbon(.033f,-.045f,.016f,stripe);ribbon(.033f,.045f,.016f,stripe);}
+        else if(arterial || closeStreet) ribbon(.048f,0,.016f,stripe);
       } else {
+        if(streetDetail && !highway)
+          slab(l,c,x+margin-.065f,z+margin-.065f,width+.13f,width+.13f,.011f,curb);
         slab(l,c,x+margin,z+margin,width,width,.012f,asphalt);
-        for(Coord d:{Coord{1,0},Coord{-1,0},Coord{0,1},Coord{0,-1}}) {
-          const Coord n{t.x+d.x,t.y+d.y};
-          if(!roads.hasRoad(t,n)) continue;
+        for(size_t i=0;i<directions.size();++i) {
+          if(!connected[i]) continue;
+          const Coord d=directions[i];
           if(d.x) {
+            if(streetDetail && !highway)
+              slab(l,c,x+(d.x>0 ? .5f : 0.f),z+margin-.065f,.5f,width+.13f,.011f,curb);
             slab(l,c,x+(d.x>0 ? .5f : 0.f),z+margin,.5f,width,.012f,asphalt);
-            slab(l,c,x+(d.x>0 ? .65f : .1f),z+.49f,.23f,.025f,.016f,stripe);
+            if(streetDetail && closeStreet && !highway && connections>=3) {
+              for(float bar:{.31f,.42f,.53f,.64f})
+                slab(l,c,x+(d.x>0 ? .82f : .09f),z+bar,.09f,.05f,.018f,edgePaint);
+            } else if(arterial || closeStreet)
+              slab(l,c,x+(d.x>0 ? .63f : .1f),z+.476f,.27f,.048f,.016f,stripe);
           } else {
+            if(streetDetail && !highway)
+              slab(l,c,x+margin-.065f,z+(d.y>0 ? .5f : 0.f),width+.13f,.5f,.011f,curb);
             slab(l,c,x+margin,z+(d.y>0 ? .5f : 0.f),width,.5f,.012f,asphalt);
-            slab(l,c,x+.49f,z+(d.y>0 ? .65f : .1f),.025f,.23f,.016f,stripe);
+            if(streetDetail && closeStreet && !highway && connections>=3) {
+              for(float bar:{.31f,.42f,.53f,.64f})
+                slab(l,c,x+bar,z+(d.y>0 ? .82f : .09f),.05f,.09f,.018f,edgePaint);
+            } else if(arterial || closeStreet)
+              slab(l,c,x+.476f,z+(d.y>0 ? .63f : .1f),.048f,.27f,.016f,stripe);
           }
         }
       }
@@ -367,11 +426,16 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
       if(diagnostic) facade=ground;
       drawBuilding3D(l,c,*b,facade,diagnostic);
     }
-    if(ParkSystem::isPark(map,t) || (!sites.count(t)&&!tile.hasRoad&&!tile.buildingId&&!tile.regionalConnectionId&&tile.zone==0&&tile.type==0&&((x*31+z*17)%19==0))) {
-      if(ParkSystem::isPark(map,t)) slab(l,c,x+.44f,float(z),.12f,1,.02f,{205,192,150});
-      box(l,c,x+.24f,z+.3f,.07f,.07f,.01f,.25f,{115,89,61});
-      box(l,c,x+.12f,z+.18f,.32f,.32f,.24f,.32f,{78,138,76});
-      box(l,c,x+.18f,z+.24f,.2f,.2f,.56f,.13f,{100,161,88});
+    const bool park=ParkSystem::isPark(map,t);
+    if(park || (openGrass && foliage % (grove%4==0 ? 8 : 38)==0)) {
+      if(park) slab(l,c,x+.44f,float(z),.12f,1,.02f,{205,192,150});
+      const float treeX=x+.24f+(park ? 0.f : .06f*float((foliage>>8)%7));
+      const float treeZ=z+.30f+(park ? 0.f : .05f*float((foliage>>16)%7));
+      const float scale=.8f+.1f*float((foliage>>24)%5);
+      const float tint=.82f+.04f*float((foliage>>12)%5);
+      box(l,c,treeX,treeZ,.07f,.07f,.01f,.25f*scale,{115,89,61});
+      box(l,c,treeX-.12f*scale,treeZ-.12f*scale,.32f*scale,.32f*scale,.24f*scale,.32f*scale,shade({94,148,73},tint));
+      box(l,c,treeX-.06f*scale,treeZ-.06f*scale,.2f*scale,.2f*scale,.56f*scale,.13f*scale,shade({125,173,88},tint));
     }
     if(transit) {
       const auto marks=transit->find(t);

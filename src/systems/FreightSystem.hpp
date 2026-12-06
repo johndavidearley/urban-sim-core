@@ -36,12 +36,12 @@ struct FreightSummary {
   std::vector<FreightGatewayUsage> gateways;
 };
 
-// Bounded topology-only route reuse. Capacity upgrades do not change paths.
+// Bounded, directional route reuse.
 struct FreightRouteCache {
   uint64_t topologyVersion = static_cast<uint64_t>(-1);
+  uint64_t routingVersion = static_cast<uint64_t>(-1);
   uint64_t storeVersion = static_cast<uint64_t>(-1);
-  std::unordered_map<RoadNetwork::EdgeKey, Pathfinding::Path,
-                     RoadNetwork::EdgeKeyHash>
+  std::unordered_map<RouteEndpointKey, Pathfinding::Path, RouteEndpointKeyHash>
       paths;
 };
 
