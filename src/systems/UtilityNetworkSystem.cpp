@@ -6,7 +6,6 @@
 #include <queue>
 #include <numeric>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace {
 constexpr Coord directions[]={{0,-1},{-1,0},{1,0},{0,1}};
@@ -24,6 +23,9 @@ struct Router {
   // the sparse search below. Reset only visited entries between searches.
   mutable std::vector<int> pressureBest;
   mutable std::vector<size_t> pressureTouched;
+  struct PressureState {size_t tile;int pump,steps,parent;};
+  mutable std::vector<PressureState> pressureStates;
+  mutable std::vector<bool> routeTilesSeen, routeStationsSeen;
   mutable std::unordered_map<size_t, std::vector<int>> residualSearches;
   Router(const CityMap& m,bool s,bool gridPower=false):map(m),width(m.getDimensions().x),sewer(s),remaining(m.getTileCount(),100),stationRemaining(m.getTileCount(),s?UtilityNetworkSystem::liftCapacity:UtilityNetworkSystem::boosterCapacity) {
     if(gridPower) for(size_t i=0;i<map.getTileCount();++i) {
@@ -34,6 +36,10 @@ struct Router {
       stationOrdinals.assign(map.getTileCount(),-1);
       for(size_t i=0;i<stationSites.size();++i) stationOrdinals[index(stationSites[i])]=int(i);
       pressureBest.assign((stationSites.size()+2)*map.getTileCount(),-1);
+    }
+    if (hasStations) {
+      routeTilesSeen.resize(map.getTileCount());
+      routeStationsSeen.resize(map.getTileCount());
     }
   }
   size_t index(Coord p) const {return static_cast<size_t>(p.y)*width+p.x;}
@@ -99,8 +105,7 @@ struct Router {
   Route pressurePath(Coord from,Coord site,bool residual) const {
     const auto starts=connectors(from),ends=connectors(site);
     if(starts.empty() || ends.empty()) return {};
-    struct State {size_t tile;int pump,steps,parent;};
-    std::vector<State> states;std::queue<size_t> queue;
+    pressureStates.clear();
     std::unordered_map<uint64_t,int> best;
     for(const auto i:pressureTouched) pressureBest[i]=-1;
     pressureTouched.clear();
@@ -118,25 +123,35 @@ struct Router {
         const auto found=best.find(key);if(found!=best.end() && found->second<=steps) return;
         best[key]=steps;
       }
-      states.push_back({tile,pump,steps,parent});queue.push(states.size()-1);
+      pressureStates.push_back({tile,pump,steps,parent});
     };
     for(Coord p:starts) {
       if(sewer ? sewerEntry(from,p) : height(p)<=height(from)+UtilityNetworkSystem::pumpHead-.05f)
         push(index(p),sewer?-1:-2,sewer?0:1,-1);
     }
-    while(!queue.empty()) {
-      const auto stateIndex=queue.front();queue.pop();const auto state=states[stateIndex];const Coord p=coord(state.tile);
+    // The append-only state vector also serves as the FIFO. Parent indices
+    // remain valid across reallocations.
+    for(size_t stateIndex=0;stateIndex<pressureStates.size();++stateIndex) {
+      const auto state=pressureStates[stateIndex];const Coord p=coord(state.tile);
       const bool pressurized=state.pump!=-1;
       const float origin=state.pump==-2?height(from):state.pump>=0?height(coord(size_t(state.pump))):height(p);
       const float head=pressurized?origin+UtilityNetworkSystem::pumpHead-.05f*state.steps:height(p);
       if(std::find(ends.begin(),ends.end(),p)!=ends.end() &&
          (pressurized ? height(site)<=head : downhill(p,site))) {
-        Route route;route.head=head;std::unordered_set<size_t> nodes,pumps;
-        for(int i=int(stateIndex);i>=0;i=states[size_t(i)].parent) {
-          const auto& entry=states[size_t(i)];
-          if(nodes.insert(entry.tile).second) route.tiles.push_back(entry.tile);
-          if(entry.pump>=0 && pumps.insert(size_t(entry.pump)).second) route.stations.push_back(size_t(entry.pump));
+        Route route;route.head=head;
+        for(int i=int(stateIndex);i>=0;i=pressureStates[size_t(i)].parent) {
+          const auto& entry=pressureStates[size_t(i)];
+          if (!routeTilesSeen[entry.tile]) {
+            route.tiles.push_back(entry.tile);
+            routeTilesSeen[entry.tile] = true;
+          }
+          if (entry.pump >= 0 && !routeStationsSeen[size_t(entry.pump)]) {
+            route.stations.push_back(size_t(entry.pump));
+            routeStationsSeen[size_t(entry.pump)] = true;
+          }
         }
+        for (auto tile : route.tiles) routeTilesSeen[tile] = false;
+        for (auto station : route.stations) routeStationsSeen[station] = false;
         return route;
       }
       if(sewer && state.pump>=0) push(state.tile,-1,0,int(stateIndex)); // Resume a gravity reach.

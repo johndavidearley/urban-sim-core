@@ -52,9 +52,7 @@ async def run(args):
             await control("settings_resolution")
         await control("settings_apply")
         await control("settings_close")
-        width, height = map(int, args.resolution.split("x"))
-        actual = session.last_state["dimensions"]
-        assert [actual[k] for k in ("width", "height")] == [width, height], actual
+        requested_size = tuple(map(int, args.resolution.split("x")))
         await key("F")
         await control("speed_1")  # The native 1X button is a 700 ms interval.
         if session.last_state["paused"]:
@@ -70,7 +68,11 @@ async def run(args):
             if await profiler.wait():
                 raise RuntimeError("CPU sampling failed")
         await session.request("status")
-        start_tick = session.last_state["tick"]
+        start_state = session.last_state
+        dimensions = start_state["dimensions"]
+        width, height = dimensions["width"], dimensions["height"]
+        assert args.accept_compositor_size or (width, height) == requested_size, dimensions
+        start_tick = start_state["tick"]
         started = time.monotonic()
         # No status polling during the measurement: bridge serialization itself
         # traverses the city and would bias a gameplay frame-time sample.
@@ -79,14 +81,16 @@ async def run(args):
         await session.request("status")
         end_tick = session.last_state["tick"]
         state = session.last_state
+        assert state["dimensions"] == dimensions, (dimensions, state["dimensions"])
         await key("Space")
         await session.screenshot("m56-performance-city")
         await session.stop()
         rows = list(csv.DictReader(capture.open(newline="", encoding="utf-8")))
         active = [r for r in rows if r["paused"] == "0"
-                  and start_tick < int(r["tick"]) < end_tick
-                  and int(r["width"]) == width and int(r["height"]) == height]
-        assert active, "No active samples at the requested resolution"
+                  and start_tick < int(r["tick"]) < end_tick]
+        assert active, "No active samples in the measurement window"
+        assert all((int(r["width"]), int(r["height"])) == (width, height)
+                   for r in active), "Window size changed during measurement"
         frames = [float(r["frame_ms"]) for r in active]
         ticks = [float(r["tick_ms"]) for r in active if float(r["tick_ms"]) > 0]
         interval = state["speed_interval_ms"]
@@ -108,9 +112,10 @@ async def run(args):
             "completed_ticks": end_tick - start_tick,
             "tick_deficit": max(0, wall * 1000 / interval - (end_tick - start_tick)),
             "population": state["population"], "validation_errors": state["validation_errors"],
+            "requested_resolution": args.resolution,
             "dimensions": state["dimensions"],
             "frame_time_pass": percentile(frames, .95) <= 33.3,
-            "scope": f"developer realtime {args.resolution} probe; no packaged-soak or minimum-hardware sign-off",
+            "scope": f"developer realtime {width}x{height} probe; no packaged-soak or minimum-hardware sign-off",
         }
         session.artifact("performance-result.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result, indent=2), flush=True)
@@ -131,6 +136,8 @@ if __name__ == "__main__":
     p.add_argument("--warmup", type=float, default=10)
     p.add_argument("--resolution", choices=("1280x720", "1600x900", "1920x1080"),
                    default="1920x1080", help="Use smaller sizes only for diagnostic comparisons")
+    p.add_argument("--accept-compositor-size", action="store_true",
+                   help="Measure the settled window size if the compositor overrides the request")
     p.add_argument("--cpu-profile", action="store_true",
                    help="Capture a macOS CPU sample before the timed measurement")
     args = p.parse_args()

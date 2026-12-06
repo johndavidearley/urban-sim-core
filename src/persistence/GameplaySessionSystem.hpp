@@ -99,6 +99,12 @@ public:
     std::string* errorMessage = nullptr
   );
 
+  // Fully validate a managed generation and its adjacent core snapshot.
+  static bool validateManagedSave(
+    const std::string& sessionPath,
+    std::string* errorMessage = nullptr
+  );
+
   static bool save(
     const std::string& sessionPath,
     const CityMap& map,

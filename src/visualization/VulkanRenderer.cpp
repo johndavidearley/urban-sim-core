@@ -1019,7 +1019,8 @@ struct VulkanRenderer::Impl {
                 "Invalidate capture memory");
         }
         std::ofstream file(path, std::ios::binary);
-        file << "P6\n" << extent.width << ' ' << extent.height << "\n255\n";
+        file << "P6\n# logical-size " << logicalWidth << ' ' << logicalHeight
+             << '\n' << extent.width << ' ' << extent.height << "\n255\n";
         const auto *pixels = static_cast<const uint8_t *>(readback.mapped);
         const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM ||
                           format == VK_FORMAT_B8G8R8A8_SRGB;

@@ -426,26 +426,19 @@ bool GameplaySessionSystem::save(
   return out.good() || (out.flush(), out.good());
 }
 
-bool GameplaySessionSystem::load(
+namespace {
+bool loadSession(
+  const json& root,
   const std::string& sessionPath,
   CityMap& map,
   RoadNetwork& roads,
   EntityStore& store,
   PopulationStore& population,
   GameplaySessionState& session,
+  const CitySnapshot* inspectedSnapshot,
   std::string* errorMessage
 ) {
   try {
-    std::ifstream in(sessionPath);
-    if (!in.is_open()) {
-      return fail(errorMessage, "unable to open gameplay session file");
-    }
-    json root;
-    in >> root;
-    if (root.value("version", -1) != kGameplaySessionVersion) {
-      return fail(errorMessage, "unsupported gameplay session version");
-    }
-
     GameplaySessionState loaded;
     loaded.simulationSeed = root.value("simulationSeed", uint32_t{98765});
     if (root.contains("disasters")) {
@@ -787,13 +780,15 @@ bool GameplaySessionSystem::load(
       }
     }
 
-    const std::string cityPath = snapshotPath(root, sessionPath);
-    SnapshotLoadDiagnostics diagnostics;
-    CitySnapshot snapshot;
-    if (!SaveLoadSystem::loadSnapshotFromFile(cityPath,snapshot,&diagnostics)) {
-      return fail(errorMessage, diagnostics.errorMessage.empty()
-        ? "unable to load core city snapshot" : diagnostics.errorMessage);
+    CitySnapshot decodedSnapshot;
+    if (!inspectedSnapshot) {
+      SnapshotLoadDiagnostics diagnostics;
+      if (!SaveLoadSystem::loadSnapshotFromFile(snapshotPath(root, sessionPath), decodedSnapshot, &diagnostics)) {
+        return fail(errorMessage, diagnostics.errorMessage.empty()
+          ? "unable to load core city snapshot" : diagnostics.errorMessage);
+      }
     }
+    const CitySnapshot& snapshot = inspectedSnapshot ? *inspectedSnapshot : decodedSnapshot;
     for (const auto& facility : loaded.facilities) {
       if (!facility.surfaceWater) continue;
       bool land = false, shore = false;
@@ -824,6 +819,75 @@ bool GameplaySessionSystem::load(
     rebuildRegionalReservations(map,loaded.regionalConnections);
     session = std::move(loaded);
     return true;
+  } catch (const std::exception& e) {
+    return fail(errorMessage, std::string("invalid gameplay session: ") + e.what());
+  }
+}
+
+} // namespace
+
+bool GameplaySessionSystem::load(
+  const std::string& sessionPath,
+  CityMap& map,
+  RoadNetwork& roads,
+  EntityStore& store,
+  PopulationStore& population,
+  GameplaySessionState& session,
+  std::string* errorMessage
+) {
+  try {
+    std::ifstream in(sessionPath);
+    if (!in.is_open()) {
+      return fail(errorMessage, "unable to open gameplay session file");
+    }
+    json root;
+    in >> root;
+    if (root.value("version", -1) != kGameplaySessionVersion) {
+      return fail(errorMessage, "unsupported gameplay session version");
+    }
+
+    return loadSession(root,sessionPath,map,roads,store,population,session,nullptr,errorMessage);
+  } catch (const std::exception& e) {
+    return fail(errorMessage, std::string("invalid gameplay session: ") + e.what());
+  }
+}
+
+bool GameplaySessionSystem::validateManagedSave(
+  const std::string& sessionPath, std::string* errorMessage
+) {
+  // Restoring the temporary city must leave the live city's allocator intact.
+  struct PreserveAllocator {
+    uint64_t next = EntityIdUtils::nextEntityId();
+    ~PreserveAllocator() { EntityIdUtils::restoreNextEntityId(next); }
+  } preserveAllocator;
+  try {
+    std::ifstream in(sessionPath);
+    if (!in.is_open()) {
+      return fail(errorMessage, "unable to open gameplay session file");
+    }
+    json root;
+    in >> root;
+    if (root.value("version", -1) != kGameplaySessionVersion) {
+      return fail(errorMessage, "unsupported gameplay session version");
+    }
+
+    const auto corePath = std::filesystem::path(cityPathFor(sessionPath));
+    if (root.value("citySnapshot", std::string{}) != corePath.filename().string() ||
+        !std::filesystem::is_regular_file(corePath)) {
+      return fail(errorMessage, "Incomplete save generation or invalid core reference");
+    }
+    CitySnapshot snapshot;
+    SnapshotLoadDiagnostics diagnostics;
+    if (!SaveLoadSystem::loadSnapshotFromFile(corePath.string(), snapshot, &diagnostics)) {
+      return fail(errorMessage, diagnostics.errorMessage.empty()
+        ? "unable to load core city snapshot" : diagnostics.errorMessage);
+    }
+    CityMap map({snapshot.width,snapshot.height});
+    RoadNetwork roads(map);
+    EntityStore store;
+    PopulationStore population;
+    GameplaySessionState session;
+    return loadSession(root,sessionPath,map,roads,store,population,session,&snapshot,errorMessage);
   } catch (const std::exception& e) {
     return fail(errorMessage, std::string("invalid gameplay session: ") + e.what());
   }

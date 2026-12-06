@@ -520,6 +520,23 @@ ServiceCoverageSummary ServiceSystem::evaluateFromCache(
   const ServiceCoverageCache& cache,
   ThreadPool* pool
 ) {
+  return evaluateFromCache(store, roads, cache, pool, true);
+}
+
+float ServiceSystem::powerGenerationFromCache(
+  const EntityStore& store, const RoadNetwork& roads, const ServiceCoverageCache& cache
+) {
+  // Waste-to-energy depends on waste coverage and stock, not pipe flow.
+  return evaluateFromCache(store, roads, cache, nullptr, false).powerGenerationMW;
+}
+
+ServiceCoverageSummary ServiceSystem::evaluateFromCache(
+  const EntityStore& store,
+  const RoadNetwork& roads,
+  const ServiceCoverageCache& cache,
+  ThreadPool* pool,
+  bool evaluatePipes
+) {
   ServiceCoverageSummary summary;
   summary.citywideHealth=cache.citywideHealth;
   summary.citywideEducation=cache.citywideEducation;
@@ -640,8 +657,9 @@ ServiceCoverageSummary ServiceSystem::evaluateFromCache(
   }
 
   const auto& utilityMap=roads.getCityMap();
+  const bool usePipes = evaluatePipes && utilityMap.pipeNetworksEnabled();
   UtilityNetworkResult pipeResult;
-  if(utilityMap.pipeNetworksEnabled()) {
+  if(usePipes) {
     pipeResult=UtilityNetworkSystem::evaluate(utilityMap,store,cache.utilityFacilities);
     coveredByType[typeIndex(ServiceType::Water)]=0;coveredByType[typeIndex(ServiceType::Sanitation)]=0;
     for(const auto* building:buildings) {
@@ -697,7 +715,7 @@ ServiceCoverageSummary ServiceSystem::evaluateFromCache(
   summary.waterSupplyRatio = summary.waterDemand > 0.0f
     ? std::min(1.0f, summary.waterSupply / summary.waterDemand)
     : 1.0f;
-  if(utilityMap.pipeNetworksEnabled()) {
+  if(usePipes) {
     const double delivered=std::accumulate(pipeResult.sourceUsed.begin(),pipeResult.sourceUsed.end(),0.);
     summary.waterSupplyRatio=summary.waterDemand>0 ? float(std::min(1.,delivered/summary.waterDemand)) : 1.f;
   }

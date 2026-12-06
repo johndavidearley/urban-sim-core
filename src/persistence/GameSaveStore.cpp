@@ -1,10 +1,5 @@
 #include "src/persistence/GameSaveStore.hpp"
-#include "src/core/EntityId.hpp"
 #include "src/core/Environment.hpp"
-#include "src/world/CityMap.hpp"
-#include "src/networks/RoadNetwork.hpp"
-#include "src/entities/EntityStore.hpp"
-#include "src/entities/PopulationStore.hpp"
 #include <nlohmann/json.hpp>
 #include <atomic>
 #include <algorithm>
@@ -85,20 +80,26 @@ std::string generation(const json& manifest) {
   return name;
 }
 void validate(const std::filesystem::path& path) {
-  // Full-world restoration sets the process-wide allocator. Validation in a
-  // temporary city must never rewind the allocator of the live city.
-  struct PreserveAllocator {
-    uint64_t next=EntityIdUtils::nextEntityId();
-    ~PreserveAllocator() {EntityIdUtils::restoreNextEntityId(next);}
-  } preserveAllocator;
-  const auto document=json::parse(read(path));
-  if(document.value("citySnapshot",std::string{})!="session.json.city.json" ||
-     !std::filesystem::is_regular_file(path.parent_path()/"session.json.city.json"))
-    throw std::runtime_error("Incomplete save generation or invalid core reference");
-  int width=0,height=0;std::string reason;
-  if(!GameplaySessionSystem::readMapDimensions(path.string(),width,height,&reason)) throw std::runtime_error(reason);
-  CityMap map({width,height});RoadNetwork roads(map);EntityStore entities;PopulationStore people;GameplaySessionState session;
-  if(!GameplaySessionSystem::load(path.string(),map,roads,entities,people,session,&reason)) throw std::runtime_error(reason);
+  std::string reason;
+  if (!GameplaySessionSystem::validateManagedSave(path.string(), &reason))
+    throw std::runtime_error(reason);
+}
+std::filesystem::path validateGeneration(const std::filesystem::path& root,
+                                         const std::string& manifest) {
+  const auto path = std::filesystem::absolute(
+      root / "objects" / generation(json::parse(manifest)) / "session.json");
+  validate(path);
+  return path;
+}
+std::string readValidManifest(const std::filesystem::path& root,
+                              const std::string& name, int backup) {
+  try {
+    auto manifest = read(slot(root, name, backup));
+    validateGeneration(root, manifest);
+    return manifest;
+  } catch (const std::exception&) {
+    return {};
+  }
 }
 // Only reclaim objects when every retained manifest is readable. Orphaned
 // staging generations from an interrupted write are safe to discard next save.
@@ -171,9 +172,8 @@ std::vector<GameSaveStore::Entry> GameSaveStore::entries() const {
 std::string GameSaveStore::resolve(const std::string& name,int backup,std::string* reason) const {
   try {
     if(root_.empty() || !validName(name) || backup<0 || backup>3) throw std::runtime_error("Invalid save location or slot name");
-    const auto manifest=json::parse(read(slot(root_,name,backup)));
-    const auto path=std::filesystem::absolute(root_/"objects"/generation(manifest)/"session.json");
-    validate(path);error(reason,"");return path.string();
+    const auto path=validateGeneration(root_,read(slot(root_,name,backup)));
+    error(reason,"");return path.string();
   } catch(const std::exception& e) {error(reason,e.what());return {};}
 }
 std::string GameSaveStore::recover(const std::string& name,bool& recovered,std::string* reason) const {
@@ -203,10 +203,11 @@ bool GameSaveStore::save(const std::string& name,const CityMap& map,const RoadNe
     write(path,document.dump(2));syncFile(directory/"session.json.city.json");syncDirectory(directory);syncDirectory(root_/"objects");
     validate(path);
     // A damaged primary must never displace the last good backup.
-    if(!resolve(name).empty()) {
+    const auto primary = readValidManifest(root_, name, 0);
+    if(!primary.empty()) {
       for(int i=3;i>=1;--i) {
-        const auto previous=slot(root_,name,i-1);
-        if(!resolve(name,i-1).empty()) publish(slot(root_,name,i),read(previous));
+        const auto previous = i == 1 ? primary : readValidManifest(root_, name, i - 1);
+        if (!previous.empty()) publish(slot(root_,name,i),previous);
       }
     }
     publish(slot(root_,name,0),json{{"saveStoreVersion",1},{"name",name},{"generation",id},{"tick",session.tick}}.dump(2));

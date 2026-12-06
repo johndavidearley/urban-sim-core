@@ -127,7 +127,11 @@ class Journey:
     async def step(self, n=100):
         assert n > 0
         for offset in range(0, n, 100):
-            await self.keys(*(["N"] * min(100, n-offset)))
+            steps = min(100, n - offset)
+            # The bridge drains each input request before polling the window again.
+            # Bound each batch so the app can regularly process Wayland events.
+            for batch_offset in range(0, steps, 10):
+                await self.keys(*(["N"] * min(10, steps - batch_offset)))
             v = self.s.last_state
             assert not v["autonomous_growth"]
             assert v["debt"] == 0 and v["funds"] >= 0, (self.stage, v["tick"], v["funds"], v["debt"])
