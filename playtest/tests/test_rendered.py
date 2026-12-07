@@ -934,13 +934,13 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.city("new", 32)
         prices = s.last_state["budget"]["construction_prices"]
         self.assertEqual(prices, {
-            "local_segment": 100, "arterial_segment": 1500, "arterial_upgrade": 1400,
-            "rci_tile": 25, "park_tile": 1500, "office_tile": 1500,
-            "cemetery": 80000, "recycling": 100000, "gas": 400000, "solar": 300000,
-            "substation": 150000, "hydro": 750000, "treatment": 600000,
-            "crematorium": 650000, "incinerator": 900000, "hotel": 1500000,
-            "cargo_port": 1800000, "passenger_terminal": 1500000,
-            "nuclear": 1800000, "airport": 1800000})
+            "local_segment": 100, "arterial_segment": 400, "arterial_upgrade": 300,
+            "rci_tile": 25, "park_tile": 250, "office_tile": 250,
+            "cemetery": 16000, "recycling": 20000, "gas": 80000, "solar": 60000,
+            "substation": 30000, "hydro": 150000, "treatment": 120000,
+            "crematorium": 65000, "incinerator": 90000, "hotel": 250000,
+            "cargo_port": 350000, "passenger_terminal": 300000,
+            "nuclear": 350000, "airport": 350000})
         locked = [
             {"name": "service", "service": "power", "power_source": "nuclear"},
             {"name": "airport"},
@@ -1417,13 +1417,13 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.request("view", {"action":"camera", "tile_pixels":40, "view_x":3, "view_y":2})
         point = await s.request("coordinates", {"direction":"tile_to_screen", "x":11, "y":6})
         await s.request("input", {"events":[{"type":"move", "x":point["x"], "y":point["y"]}]})
-        self.assertEqual(s.last_state["preview"]["service"]["cost"], 600000)
+        self.assertEqual(s.last_state["preview"]["service"]["cost"], 120000)
         self.assertTrue(s.last_state["preview"]["service"]["valid"])
         await s.screenshot("shore-treatment-preview")
         funds = s.last_state["funds"]
         await s.request("input", {"events":[{"type":"down", "button":"left", "x":point["x"], "y":point["y"]},
                                                            {"type":"up", "button":"left", "x":point["x"], "y":point["y"]}]})
-        self.assertEqual(s.last_state["funds"], funds - 600000)
+        self.assertEqual(s.last_state["funds"], funds - 120000)
         await s.request("time", {"action":"step", "ticks":1})
         facilities = (await s.request("inspect", {"section":"facilities"}))["items"]
         self.assertEqual(len(facilities), 4)
@@ -1731,10 +1731,10 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.request("time", {"action": "step", "ticks": 20})
         # The fixture supplies purchase liquidity; use native input to buy at the current price.
         for _ in range(20):
-            if s.last_state["funds"] >= 900000:
+            if s.last_state["funds"] >= 90000:
                 break
             await s.request("time", {"action": "step", "ticks": 50})
-        self.assertGreaterEqual(s.last_state["funds"], 900000)
+        self.assertGreaterEqual(s.last_state["funds"], 90000)
         await s.request("tool", {"action": "select", "name": "service", "service": "crematorium"})
         await s.request("input", {"events": [{"type": "key", "key": "S"}]})
         await s.request("view", {"action": "projection", "projection": "top_down"})
@@ -1742,7 +1742,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         before = s.last_state["funds"]
         await s.request("input", {"events": [{"type": "down", "x": point["x"], "y": point["y"]},
                                                {"type": "up", "x": point["x"], "y": point["y"]}]})
-        self.assertEqual(s.last_state["funds"], before - 900000)
+        self.assertEqual(s.last_state["funds"], before - 90000)
         plants = (await s.request("inspect", {"section": "facilities"}))["items"]
         plant = next(f for f in plants if f["type"] == "Incinerator")
         self.assertGreater(plant["city_waste_power_mw"], 0)
@@ -2501,7 +2501,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.request("input",{"events":[{"type":"move","x":point["x"],"y":point["y"]}]})
         await s.screenshot("hotel-site-preview")
         await site()
-        self.assertEqual(s.last_state["funds"],cash-1500000)
+        self.assertEqual(s.last_state["funds"],cash-250000)
         hotels=(await s.request("inspect",{"section":"entities"}))["items"]
         self.assertEqual(len(hotels),1)
         hotel=hotels[0]
@@ -2511,15 +2511,15 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await site() # Existing hotel toggles visitor operation without spending.
         self.assertFalse((await s.request("inspect",{"section":"entities"}))["items"][0]["hotel_open"])
         await site()
-        self.assertEqual(s.last_state["funds"],cash-1500000)
+        self.assertEqual(s.last_state["funds"],cash-250000)
         await site(8,16) # Road tile is rejected too.
-        self.assertEqual(s.last_state["funds"],cash-1500000)
+        self.assertEqual(s.last_state["funds"],cash-250000)
         await s.request("input",{"events":[{"type":"key","key":"Escape"},{"type":"key","key":"K"}]})
         self.assertTrue(s.last_state["tools"]["hotel"])
         await s.request("tool",{"action":"apply","name":"hotel","x1":8,"y1":15})
         self.assertFalse((await s.request("inspect",{"section":"entities"}))["items"][0]["hotel_open"])
         await s.request("tool",{"action":"apply","name":"hotel","x1":8,"y1":15})
-        self.assertEqual(s.last_state["funds"],cash-1500000)
+        self.assertEqual(s.last_state["funds"],cash-250000)
         with self.assertRaises(PlaytestError):
             await s.request("tool",{"action":"select","name":"hotel","capacity":1})
         for projection in ("top_down","isometric"):
@@ -2531,14 +2531,14 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.city("save");await s.city("load")
         restored=(await s.request("inspect",{"section":"entities"}))["items"]
         self.assertEqual(restored,hotels)
-        self.assertEqual(s.last_state["funds"],cash-1500000)
+        self.assertEqual(s.last_state["funds"],cash-250000)
         await s.request("tool",{"action":"apply","name":"bulldoze","x1":8,"y1":15})
-        self.assertEqual(s.last_state["funds"],cash-1500200)
+        self.assertEqual(s.last_state["funds"],cash-250200)
         self.assertEqual((await s.request("inspect",{"section":"entities"}))["items"],[])
         await s.request("tool",{"action":"apply","name":"hotel","x1":8,"y1":15})
         newer=(await s.request("inspect",{"section":"entities"}))["items"][0]
         self.assertGreater(newer["id"],hotel["id"])
-        self.assertEqual(s.last_state["funds"],cash-3000200)
+        self.assertEqual(s.last_state["funds"],cash-500200)
         self.assertEqual(newer["hotel_beds"],32)
         await s.request("window",{"action":"resize","width":800,"height":640})
         await s.screenshot("hotel-native-minimum-window")
@@ -2603,7 +2603,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.city("save")
         fixture=json.loads(s.artifact("urban_sim_session.json").read_text())
         core=s.artifact("airport-base.city.json");core.write_bytes(s.artifact("urban_sim_session.json.city.json").read_bytes())
-        fixture["citySnapshot"]=str(core);fixture["funds"]=1875000 # Isolated acceptance liquidity.
+        fixture["citySnapshot"]=str(core);fixture["funds"]=425000 # Isolated acceptance liquidity.
         path=s.artifact("airport-base.json");path.write_text(json.dumps(fixture))
         await s.stop();await s.launch();await record(s,"start")
         await s.city("load",import_path=str(path))
@@ -2684,7 +2684,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         self.assertIn("INSUFFICIENT CONSTRUCTION FUNDS", s.last_state["toast"].upper())
         self.assertEqual(s.last_state["funds"],cash-1000)
         self.assertEqual((await s.request("inspect",{"section":"regional_connections"}))["items"],[])
-        await self.unlock_catalog_fixture(funds=2000000)
+        await self.unlock_catalog_fixture(funds=550000)
         await s.request("view",{"action":"focus"})
         await key("J");await site()
         self.assertEqual(s.last_state["funds"],200000)
@@ -2709,7 +2709,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
             if tile["y"]==8 and tile["x"]<=25:tile["type"]=2
         coast=s.artifact("native-ports.city.json");coast.write_text(json.dumps(core))
         fixture["citySnapshot"]=str(coast)
-        fixture["funds"]=5160000 # Liquidity for this isolated acceptance fixture only.
+        fixture["funds"]=1060000 # Liquidity for this isolated acceptance fixture only.
         path=s.artifact("native-ports.json");path.write_text(json.dumps(fixture))
         await s.stop();await s.launch();await record(s,"start")
         await s.city("load",import_path=str(path))
@@ -2728,7 +2728,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await click(button["x"]+button["width"]//2,button["y"]+button["height"]//2)
         self.assertTrue(s.last_state["tools"]["port"])
         await site(18,9)
-        self.assertEqual(s.last_state["funds"],3360000)
+        self.assertEqual(s.last_state["funds"],710000)
         self.assertTrue(s.last_state["metrics"]["regional_logistics_enabled"])
         self.assertEqual(s.last_state["tick"],0)
         toast=s.last_state["toast"]
@@ -2737,14 +2737,14 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.city("save")
         self.assertTrue(json.loads(s.artifact("urban_sim_session.json").read_text())["regionalLogisticsEnabled"])
         await key("V");await site(22,9)
-        self.assertEqual(s.last_state["funds"],1860000)
+        self.assertEqual(s.last_state["funds"],410000)
         await s.screenshot("native-ports-top_down")
         await key("F3");await s.request("view",{"action":"focus"})
         point=await s.request("coordinates",{"direction":"tile_to_screen","x":22,"y":9})
         await s.request("input",{"events":[{"type":"move","x":point["x"],"y":point["y"]}]})
         await s.screenshot("native-ports-isometric")
         await key("V");await site(18,9) # Whole cargo port, before any tick.
-        self.assertEqual(s.last_state["funds"],1859500)
+        self.assertEqual(s.last_state["funds"],409500)
         self.assertTrue(s.last_state["metrics"]["regional_logistics_enabled"])
         await key("V");await site(22,9) # Disable passenger upkeep.
         await key("V");await site(22,9) # Cycle passenger capacity to 15.
@@ -3587,7 +3587,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await self.unlock_catalog_fixture()
         await s.request("tool", {"action": "apply", "name": "zone", "zone": "park",
                                  "x1": 8, "y1": 12, "x2": 9, "y2": 13})
-        self.assertEqual(s.last_state["funds"], 44000)
+        self.assertEqual(s.last_state["funds"], 49000)
         self.assertEqual(s.last_state["park_tiles"], 4)
         self.assertEqual(s.last_state["park_upkeep"], 8)
         await s.request("tool", {"action": "apply", "name": "zone", "zone": "residential",
@@ -3595,7 +3595,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         tiles = await s.request("inspect", {"section": "tiles", "x": 10, "y": 12})
         self.assertGreater(tiles["items"][0]["land_value"], 120)
         await s.request("time", {"action": "step", "ticks": 3})
-        self.assertEqual(s.last_state["funds"], 43951)
+        self.assertEqual(s.last_state["funds"], 48951)
         self.assertEqual(s.last_state["buildings"], 0)
         for projection in ("top_down", "isometric"):
             await s.request("view", {"action": "projection", "projection": projection})
@@ -3604,14 +3604,14 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
         await s.city("save")
         await s.city("load")
         self.assertEqual(s.last_state["park_tiles"], 4)
-        self.assertEqual(s.last_state["funds"], 43951)
+        self.assertEqual(s.last_state["funds"], 48951)
         await s.request("tool", {"action": "apply", "name": "bulldoze",
                                  "x1": 8, "y1": 12, "x2": 9, "y2": 13})
         self.assertEqual(s.last_state["park_tiles"], 0)
-        self.assertEqual(s.last_state["funds"], 43931)
+        self.assertEqual(s.last_state["funds"], 48931)
         await s.request("time", {"action": "step", "ticks": 1})
         self.assertEqual(s.last_state["expenses"], 0)
-        self.assertEqual(s.last_state["funds"], 43931)
+        self.assertEqual(s.last_state["funds"], 48931)
         scenario = await record(s, "stop", "parks")
         self.assertTrue((await replay(s, scenario["scenario"], 2))["identical"])
 
@@ -4217,7 +4217,7 @@ class Rendered(unittest.IsolatedAsyncioTestCase):
             },
         )
         after = gate_edge(await s.request("inspect", {"section": "roads"}))
-        self.assertEqual(s.last_state["funds"], cash - 2800)
+        self.assertEqual(s.last_state["funds"], cash - 600)
         self.assertEqual(after["road_class"], "arterial")
         self.assertEqual(after["capacity"], 400)
         self.assertEqual(after["freight_load"], before["freight_load"])
