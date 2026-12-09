@@ -78,6 +78,17 @@ inline void triangle(DrawList* l,const Camera3D& c,std::array<WorldPoint,3> p,RG
 inline void slab(DrawList* l,const Camera3D& c,float x,float z,float w,float d,float y,RGB color) {
   quad(l,c,{{{x,y,z},{x+w,y,z},{x+w,y,z+d},{x,y,z+d}}},color);
 }
+inline void roadEndCurb(DrawList* l,const Camera3D& c,glm::vec2 end,
+                        glm::vec2 outward,float width,float height) {
+  const float length=std::sqrt(outward.x*outward.x+outward.y*outward.y);
+  if(length<.00001f) return;
+  outward=outward*(1.f/length);
+  const glm::vec2 across{-outward.y*(width*.5f+.035f),outward.x*(width*.5f+.035f)};
+  const auto inside=end-outward*.025f, outside=end+outward*.095f;
+  const auto point=[&](glm::vec2 p) {return WorldPoint{p.x,height,p.y};};
+  quad(l,c,{{point(inside-across),point(inside+across),
+             point(outside+across),point(outside-across)}},{203,194,164});
+}
 inline void box(DrawList* l,const Camera3D& c,float x,float z,float w,float d,float base,float h,RGB color) {
   const float y=base+h;
   quad(l,c,{{{x,base,z},{x+w,base,z},{x+w,y,z},{x,y,z}}},shade(color,.65f));

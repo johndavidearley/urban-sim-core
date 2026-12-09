@@ -30,7 +30,8 @@ void alignmentRibbon(const RoadAlignment& a,float width,float offset,Emit emit) 
   }
 }
 inline void drawAlignment3D(DrawList* list,const Camera3D& camera,const RoadAlignment& a,
-                            RGB asphalt={57,63,70},bool preview=false,const RoadNetwork* roads=nullptr) {
+                            RGB asphalt={57,63,70},bool preview=false,const RoadNetwork* roads=nullptr,
+                            bool capDeadEnds=false) {
   const auto ribbon=[&](float width,float offset,float height,RGB color) {
     alignmentRibbon(a,width,offset,[&](const std::array<glm::vec2,4>& points,Coord tile,const std::array<float,4>& profile) {
       // Open the guardrails at live deck merges; retained split points
@@ -60,6 +61,22 @@ inline void drawAlignment3D(DrawList* list,const Camera3D& camera,const RoadAlig
   const float width=roadWidth(a.roadClass);
   ribbon(width,0,.02f,asphalt);
   if(preview) return;
+  if(capDeadEnds && roads && a.elevation==0 && a.path.size()>=2 && !a.curves.empty()) {
+    const auto size=roads->getCityMap().getDimensions();
+    for(bool first:{true,false}) {
+      const Coord node=first ? roadNode(a.path.front(),a.startLevel) : roadNode(a.path.back(),a.endLevel);
+      const auto* road=roads->getNode(node);
+      if(!road || road->adjacent.size()!=1) continue;
+      const Coord tile=roadTile(node);
+      if(a.roadClass==RoadClass::Highway &&
+         (tile.x==0 || tile.y==0 || tile.x==size.x-1 || tile.y==size.y-1)) continue;
+      const auto& curve=first ? a.curves.front() : a.curves.back();
+      const float t=first ? 0.f : 1.f;
+      scene3d::PickParcel parcel(list,tile);
+      scene3d::roadEndCurb(list,camera,curve.point(t),curve.tangent(t)*(first ? -1.f : 1.f),
+                            width,.031f+a.height(t));
+    }
+  }
   if(a.elevation!=0) {
     ribbon(.035f,-width*.5f,.09f,{178,189,184});ribbon(.035f,width*.5f,.09f,{178,189,184});
   }

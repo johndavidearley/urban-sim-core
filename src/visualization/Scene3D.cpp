@@ -414,6 +414,12 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
               slab(l,c,x+.476f,z+(d.y>0 ? .63f : .1f),.048f,.27f,.016f,stripe);
           }
         }
+        if(streetDetail && connections==1 && !mapExit) {
+          const auto incoming=directions[std::find(connected.begin(),connected.end(),true)-connected.begin()];
+          const glm::vec2 outward{-float(incoming.x),-float(incoming.y)};
+          const glm::vec2 roadCenter{x+.5f,z+.5f};
+          roadEndCurb(l,c,roadCenter+outward*(width*.5f),outward,width,.024f);
+        }
       }
     }
     const auto* b=store.getBuilding(tile.buildingId);
@@ -459,7 +465,7 @@ void drawCity3D(DrawList* l,const Camera3D& c,const CityMap& map,const RoadNetwo
     const auto anchor=alignment.path.front();
     const RGB asphalt=(mode==OverlayMode::Zone || mode==OverlayMode::Transit) ? RGB{57,63,70} :
       tileColor(map,roads,store,anchor,mode,facilities,heat,penalty);
-    drawAlignment3D(l,c,alignment,asphalt,false,&roads);
+    drawAlignment3D(l,c,alignment,asphalt,false,&roads,mode==OverlayMode::Zone || mode==OverlayMode::Transit);
   }
   // Draw entire sites after the ground: footprint corners may be offscreen and
   // water parcels must not hide a constructed waterfront terminal.
